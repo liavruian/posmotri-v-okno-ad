@@ -1,24 +1,28 @@
+
 .preloader {
-  position: absolute;
-  inset: 0;
+  grid-area: 1 / 1;
+  z-index: 2;
   display: flex;
   justify-content: center;
   align-items: center;
-  background: #545050;
+  width: 100%;
+  height: 100%;
+  min-height: 100px;
+  background-color: #545050;
 }
 
 .preloader-chasing-squares {
-  width: 50px;
-  height: 50px;
-  line-height: 19px;
+  display: grid;
+  grid-template-columns: repeat(2, 15px);
+  grid-template-rows: repeat(2, 15px);
+  gap: 4px;
 }
 
 .preloader-chasing-squares .square {
-  display: inline-block;
+  display: block;
   width: 15px;
   height: 15px;
-  opacity: 1;
-  background: #fff;
+  background-color: #fff;
   animation: focusfade 2.8s infinite;
 }
 
