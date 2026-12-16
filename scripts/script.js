@@ -1,527 +1,308 @@
-
-/* КОНФИГУРАЦИЯ */
-
-const PRELOADER_WAITING_TIME = 1200;
-const CARDS_ON_PAGE = 5;
-
+/* КОНФИГ */
+const preloaderWaitindTime = 1200;
+const cardsOnPage = 5;
 const BASE_URL = 'https://v-content.practicum-team.ru';
-
-const API_URL = `${BASE_URL}/api/videos`;
+const endpoint = `${BASE_URL}/api/videos?pagination[pageSize]=${cardsOnPage}&`;
 
 /* ЭЛЕМЕНТЫ СТРАНИЦЫ */
-
 const cardsList = document.querySelector('.content__list');
-
-const cardsContainer = document.querySelector(
-  '.content__list-container'
-);
-
-const videoContainer = document.querySelector(
-  '.result__video-container'
-);
-
+const cardsContainer = document.querySelector('.content__list-container');
+const videoContainer = document.querySelector('.result__video-container');
 const videoElement = document.querySelector('.result__video');
+const form = document.querySelector('form');
 
-const form = document.querySelector('.search-form');
+/* ТЕМПЛЕЙТЫ */
+const cardTmp = document.querySelector('.cards-list-item-template');
+const preloaderTmp = document.querySelector('.preloader-template');
+const videoNotFoundTmp = document.querySelector('.error-template');
+const moreButtonTmp = document.querySelector('.more-button-template');
 
-/* ШАБЛОНЫ */
+/* МЕХАНИКА */
 
-const cardTemplate = document.querySelector(
-  '.cards-list-item-template'
-);
-
-const preloaderTemplate = document.querySelector(
-  '.preloader-template'
-);
-
-const errorTemplate = document.querySelector(
-  '.error-template'
-);
-
-const moreButtonTemplate = document.querySelector(
-  '.more-button-template'
-);
-
-/* СОСТОЯНИЕ ПРИЛОЖЕНИЯ */
-
+// Нужен для работы с переключателями
 let cardsOnPageState = [];
 
-let currentRequestId = 0;
+// Первая загрузка ✅
 
-/* ПЕРВОНАЧАЛЬНАЯ ЗАГРУЗКА */
+showPreloader(preloaderTmp, videoContainer);
+showPreloader(preloaderTmp, cardsContainer);
+mainMechanics(endpoint);
 
-showPreloader(preloaderTemplate, videoContainer);
-showPreloader(preloaderTemplate, cardsContainer);
+// осуществляется поиск ✅
+form.onsubmit = (e) => {
+  e.preventDefault();
 
-mainMechanics(createRequestUrl());
-
-/* ПОИСК */
-
-form.addEventListener('submit', (event) => {
-  event.preventDefault();
-
-  currentRequestId += 1;
-
-  removePreloader(videoContainer);
-  removePreloader(cardsContainer);
-
-  removeError(videoContainer);
-
-  cardsList.replaceChildren();
-
-  removeMoreButton();
-
-  cardsOnPageState = [];
-
-  videoElement.removeAttribute('src');
-  videoElement.removeAttribute('poster');
-
-  videoElement.load();
-
-  showPreloader(preloaderTemplate, videoContainer);
-  showPreloader(preloaderTemplate, cardsContainer);
-
-  const requestUrl = createRequestUrl();
-
-  mainMechanics(requestUrl);
-});
-
-/* ФОРМИРОВАНИЕ URL ЗАПРОСА */
-
-function createRequestUrl(page = 1) {
-  const formData = serializeFormData(form);
-
-  const params = new URLSearchParams();
-
-  params.append(
-    'pagination[pageSize]',
-    CARDS_ON_PAGE
-  );
-
-  params.append('pagination[page]', page);
-
-  if (formData.city) {
-    params.append(
-      'filters[city][$containsi]',
-      formData.city
-    );
+  cardsList.textContent = '';
+  const buttonInDOM = cardsContainer.querySelector('.more-button');
+  if (buttonInDOM) {
+    buttonInDOM.remove();
   }
 
-  formData.timeArray.forEach((time) => {
-    params.append(
-      'filters[time_of_day][$eqi]',
-      time
-    );
+  [...videoContainer.children].forEach((el) => {
+    el.className === 'error' && el.remove();
   });
 
-  return `${API_URL}?${params.toString()}`;
-}
+  showPreloader(preloaderTmp, videoContainer);
+  showPreloader(preloaderTmp, cardsContainer);
 
-/* ПОЛУЧЕНИЕ ДАННЫХ ФОРМЫ */
-
-function serializeFormData(formElement) {
-  const cityInput = formElement.querySelector(
-    'input[name="city"]'
+  const formData = serializeFormData(form);
+  const requestUrl = generateFilterRequest(
+    endpoint,
+    formData.city,
+    formData.timeArray
   );
 
-  const checkboxes = formElement.querySelectorAll(
-    'input[name="time"]'
-  );
+  mainMechanics(requestUrl);
+};
 
-  const checkedValues = [];
+/* ФУНКЦИЯ, КОТОРАЯ ВСЕ ГЕНЕРИТ */
 
-  checkboxes.forEach((checkbox) => {
-    if (checkbox.checked) {
-      checkedValues.push(checkbox.value);
-    }
-  });
-
-  return {
-    city: cityInput.value.trim(),
-    timeArray: checkedValues,
-  };
-}
-
-/* ОСНОВНАЯ ЛОГИКА */
-
-async function mainMechanics(requestUrl) {
-  const requestId = currentRequestId;
-
+async function mainMechanics(endpoint) {
   try {
-    const response = await fetch(requestUrl);
+    const data = await (await fetch(endpoint)).json();
+    cardsOnPageState = data.results;
 
-    if (!response.ok) {
-      throw new Error('network-error');
-    }
-
-    const data = await response.json();
-
-    if (requestId !== currentRequestId) {
-      return;
-    }
-
-    if (!data.results || data.results.length === 0) {
+    if (!data?.results?.[0]) {
       throw new Error('not-found');
     }
-
-    cardsOnPageState = data.results;
 
     appendCards({
       baseUrl: BASE_URL,
       dataArray: data.results,
-      cardTemplate,
+      cardTmp,
       container: cardsList,
     });
 
-    const firstVideo = data.results[0];
-
-    await setVideo({
-      video: videoElement,
+    setVideo({
       baseUrl: BASE_URL,
-      videoUrl: firstVideo.video.url,
-      posterUrl: firstVideo.poster.url,
+      video: videoElement,
+      videoUrl: data.results[0].video.url,
+      posterUrl: data.results[0].poster.url,
+    });
+    document
+      .querySelectorAll('.content__card-link')[0]
+      .classList.add('content__card-link_current');
+    await waitForReadyVideo(videoElement);
+    await delay(preloaderWaitindTime);
+    removePreloader(videoContainer, '.preloader');
+    removePreloader(cardsContainer, '.preloader');
+
+    // Добавляем класс для стилизации скроллбара
+    cardsContainer.classList.add('custom-scrollbar');
+
+    chooseCurrentVideo({
+      baseUrl: BASE_URL,
+      videoData: cardsOnPageState,
+      cardLinksSelector: '.content__card-link',
+      currentLinkClassName: 'content__card-link_current',
+      mainVideo: videoElement,
     });
 
-    if (requestId !== currentRequestId) {
-      return;
-    }
-
-    await delay(PRELOADER_WAITING_TIME);
-
-    if (requestId !== currentRequestId) {
-      return;
-    }
-
-    removePreloader(videoContainer);
-    removePreloader(cardsContainer);
-
-    const firstCard = cardsList.querySelector(
-      '.content__card-link'
-    );
-
-    if (firstCard) {
-      firstCard.classList.add(
-        'content__card-link_current'
-      );
-    }
-
-    chooseCurrentVideo();
-
-    showMoreCards(data);
-
-  } catch (error) {
-    if (requestId !== currentRequestId) {
-      return;
-    }
-
-    if (error.message === 'not-found') {
-      showError(
-        videoContainer,
-        errorTemplate,
-        'Нет подходящих видео =('
-      );
+    showMoreCards({
+      dataArray: data,
+      buttonTemplate: moreButtonTmp,
+      cardsList,
+      buttonSelector: '.more-button',
+      initialEndpoint: endpoint,
+      baseUrl: BASE_URL,
+      cardTmp: cardTmp,
+    });
+  } catch (err) {
+    if (err.message === 'not-found') {
+      showError(videoContainer, videoNotFoundTmp, 'Нет подходящих видео =(');
     } else {
-      showError(
-        videoContainer,
-        errorTemplate,
-        'Ошибка получения данных :('
-      );
-
-      console.error(
-        'Ошибка загрузки видеороликов:',
-        error
-      );
+      showError(videoContainer, videoNotFoundTmp, 'Ошибка получения данных :(');
     }
-
-  } finally {
-    if (requestId === currentRequestId) {
-      removePreloader(videoContainer);
-      removePreloader(cardsContainer);
-    }
+    console.log(err);
+    removePreloader(videoContainer, '.preloader');
+    removePreloader(cardsContainer, '.preloader');
   }
 }
 
-/* ДОБАВЛЕНИЕ КАРТОЧЕК */
+/* УТИЛИТЫ */
 
-function appendCards({
-  baseUrl,
-  dataArray,
-  cardTemplate,
-  container,
-}) {
-  dataArray.forEach((videoData) => {
-    const card = cardTemplate.content.cloneNode(true);
+// Простой промис, чтобы легче ставить паузу ✅
 
-    const cardLink = card.querySelector(
-      '.content__card-link'
-    );
-
-    const cardTitle = card.querySelector(
-      '.content__video-card-title'
-    );
-
-    const cardDescription = card.querySelector(
-      '.content__video-card-description'
-    );
-
-    const cardImage = card.querySelector(
-      '.content__video-card-thumbnail'
-    );
-
-    cardLink.dataset.videoId = videoData.id;
-
-    cardTitle.textContent = videoData.city;
-
-    cardDescription.textContent =
-      videoData.description;
-
-    cardImage.src = `${baseUrl}${videoData.thumbnail.url}`;
-
-    cardImage.alt = videoData.description;
-
-    container.append(card);
+async function delay(ms) {
+  return await new Promise((resolve) => {
+    return setTimeout(resolve, ms);
   });
 }
 
-/* УСТАНОВКА ВИДЕО */
+// Промис, который резолвится, если видео целиком готово к проинрыванию без пауз
 
-function setVideo({
-  video,
-  baseUrl,
-  videoUrl,
-  posterUrl,
-}) {
-  return new Promise((resolve) => {
-    let isFinished = false;
-
-    const finishLoading = () => {
-      if (isFinished) {
-        return;
-      }
-
-      isFinished = true;
-
-      video.removeEventListener(
-        'canplay',
-        finishLoading
-      );
-
-      video.removeEventListener(
-        'error',
-        finishLoading
-      );
-
-      clearTimeout(timeoutId);
-
-      resolve();
-    };
-
-    const timeoutId = setTimeout(
-      finishLoading,
-      10000
-    );
-
-    video.addEventListener(
-      'canplay',
-      finishLoading
-    );
-
-    video.addEventListener(
-      'error',
-      finishLoading
-    );
-
-    video.src = `${baseUrl}${videoUrl}`;
-
-    video.poster = `${baseUrl}${posterUrl}`;
-
-    video.load();
+async function waitForReadyVideo(video) {
+  return await new Promise((resolve) => {
+    video.oncanplaythrough = resolve;
   });
 }
 
-/* ПЕРЕКЛЮЧЕНИЕ ВИДЕО */
-
-function chooseCurrentVideo() {
-  const cardLinks = cardsList.querySelectorAll(
-    '.content__card-link'
-  );
-
-  cardLinks.forEach((cardLink) => {
-    cardLink.addEventListener('click', async (event) => {
-      event.preventDefault();
-
-      const selectedVideo = cardsOnPageState.find(
-        (videoData) => {
-          return String(videoData.id) ===
-            cardLink.dataset.videoId;
-        }
-      );
-
-      if (!selectedVideo) {
-        return;
-      }
-
-      cardLinks.forEach((link) => {
-        link.classList.remove(
-          'content__card-link_current'
-        );
-      });
-
-      cardLink.classList.add(
-        'content__card-link_current'
-      );
-
-      removePreloader(videoContainer);
-
-      showPreloader(
-        preloaderTemplate,
-        videoContainer
-      );
-
-      await setVideo({
-        video: videoElement,
-        baseUrl: BASE_URL,
-        videoUrl: selectedVideo.video.url,
-        posterUrl: selectedVideo.poster.url,
-      });
-
-      await delay(PRELOADER_WAITING_TIME);
-
-      removePreloader(videoContainer);
-    });
-  });
+// Устанавливает прелоадер на время загрузки данных ✅
+function showPreloader(tmp, parent) {
+  const node = tmp.content.cloneNode(true);
+  parent.append(node);
+  console.log('показал прелоадер');
 }
 
-/* ДОБАВЛЕНИЕ ДОПОЛНИТЕЛЬНЫХ КАРТОЧЕК */
-
-function showMoreCards(data) {
-  const pagination = data.pagination;
-
-  if (
-    !pagination ||
-    pagination.page >= pagination.pageCount
-  ) {
-    return;
-  }
-
-  const button = moreButtonTemplate.content.cloneNode(true);
-
-  cardsContainer.append(button);
-
-  const moreButton = cardsContainer.querySelector(
-    '.more-button'
-  );
-
-  moreButton.addEventListener('click', async () => {
-    moreButton.disabled = true;
-
-    const nextPage = pagination.page + 1;
-
-    const nextPageUrl = createRequestUrl(nextPage);
-
-    try {
-      const response = await fetch(nextPageUrl);
-
-      if (!response.ok) {
-        throw new Error('network-error');
-      }
-
-      const nextData = await response.json();
-
-      if (!nextData.results) {
-        throw new Error('invalid-data');
-      }
-
-      moreButton.remove();
-
-      cardsOnPageState = cardsOnPageState.concat(
-        nextData.results
-      );
-
-      appendCards({
-        baseUrl: BASE_URL,
-        dataArray: nextData.results,
-        cardTemplate,
-        container: cardsList,
-      });
-
-      chooseCurrentVideo();
-
-      showMoreCards(nextData);
-
-    } catch (error) {
-      moreButton.disabled = false;
-
-      console.error(
-        'Не удалось загрузить дополнительные видео:',
-        error
-      );
-    }
-  });
-}
-
-/* ПОКАЗ ОШИБКИ */
-
-function showError(container, template, message) {
-  removeError(container);
-
-  const errorNode = template.content.cloneNode(true);
-
-  const errorTitle = errorNode.querySelector(
-    '.error__title'
-  );
-
-  errorTitle.textContent = message;
-
-  container.append(errorNode);
-}
-
-/* УДАЛЕНИЕ ОШИБКИ */
-
-function removeError(container) {
-  const error = container.querySelector('.error');
-
-  if (error) {
-    error.remove();
-  }
-}
-
-/* ПОКАЗ ПРЕЛОАДЕРА */
-
-function showPreloader(template, parent) {
-  removePreloader(parent);
-
-  const preloader = template.content.cloneNode(true);
-
-  parent.append(preloader);
-}
-
-/* УДАЛЕНИЕ ПРЕЛОАДЕРА */
-
-function removePreloader(parent) {
-  const preloader = parent.querySelector('.preloader');
-
+// Убирает прелоадер из DOM ✅
+function removePreloader(parent, preloaderSelector) {
+  const preloader = parent.querySelector(preloaderSelector);
   if (preloader) {
     preloader.remove();
   }
+
+  console.log('убрал прелоадер');
 }
 
-/* УДАЛЕНИЕ КНОПКИ */
+// Добавляет карточки в контейнер, собирая их из данных API ✅
+function appendCards({ baseUrl, dataArray, cardTmp, container }) {
+  dataArray.forEach((el) => {
+    const node = cardTmp.content.cloneNode(true);
+    node.querySelector('a').setAttribute('id', el.id);
+    node.querySelector('.content__video-card-title').textContent = el.city;
+    node.querySelector('.content__video-card-description').textContent =
+      el.description;
+    node
+      .querySelector('.content__video-card-thumbnail')
+      .setAttribute('src', `${baseUrl}${el.thumbnail.url}`);
+    node
+      .querySelector('.content__video-card-thumbnail')
+      .setAttribute('alt', el.description);
+    container.append(node);
+  });
+  console.log('Сгенерировал карточки');
+}
 
-function removeMoreButton() {
-  const button = cardsContainer.querySelector(
-    '.more-button'
-  );
+// Устанавливет внужное видео в контейнер ✅
+function setVideo({ baseUrl, video, videoUrl, posterUrl }) {
+  video.setAttribute('src', `${baseUrl}${videoUrl}`);
+  video.setAttribute('poster', `${baseUrl}${posterUrl}`);
+  console.log('Подставил видео в основной блок');
+}
 
-  if (button) {
-    button.remove();
+// получает данные из формы и сериализует как надо ✅
+
+function serializeFormData(form) {
+  const city = form.querySelector('input[name="city"]');
+  const checkboxes = form.querySelectorAll('input[name="time"]');
+  const checkedValuesArray = [...checkboxes].reduce((acc, item) => {
+    item.checked && acc.push(item.value);
+    return acc;
+  }, []);
+  console.log('Собрал данные формы в объект');
+  return {
+    city: city.value,
+    timeArray: checkedValuesArray,
+  };
+}
+
+// Генерирует строку с фильтрами запросов в API в зависимости от данных из формы ✅
+function generateFilterRequest(endpoint, city, timeArray) {
+  if (city) {
+    endpoint += `filters[city][$containsi]=${city}&`;
+  }
+  if (timeArray) {
+    timeArray.forEach((timeslot) => {
+      endpoint += `filters[time_of_day][$eqi]=${timeslot}&`;
+    });
+  }
+  console.log('Сгенерировал строку адреса запроса в API из данных формы');
+  return endpoint;
+}
+
+// переключает текущее видео ✅
+function chooseCurrentVideo({
+  baseUrl,
+  videoData,
+  cardLinksSelector,
+  currentLinkClassName,
+  mainVideo,
+}) {
+  const cardsList = document.querySelectorAll(cardLinksSelector);
+  if (cardsList) {
+    cardsList.forEach((item) => {
+      item.onclick = async (e) => {
+        e.preventDefault();
+        cardsList.forEach((item) => {
+          item.classList.remove(currentLinkClassName);
+        });
+        item.classList.add(currentLinkClassName);
+        showPreloader(preloaderTmp, videoContainer);
+        const vidoObj = videoData.find(
+          (video) => String(video.id) === String(item.id)
+        );
+        setVideo({
+          baseUrl,
+          video: mainVideo,
+          videoUrl: vidoObj.video.url,
+          posterUrl: vidoObj.poster.url,
+        });
+        await waitForReadyVideo(mainVideo);
+        await delay(preloaderWaitindTime);
+        removePreloader(videoContainer, '.preloader');
+        console.log('Переключил видео');
+      };
+    });
   }
 }
 
-/* ЗАДЕРЖКА */
+// вывожу интерфейс, когда видео не найдено ✅
+function showError(container, errorTemplate, errorMessage) {
+  const node = errorTemplate.content.cloneNode(true);
+  node.querySelector('.error__title').textContent = errorMessage;
+  container.append(node);
+  console.log('показал, ошибку');
+}
 
-function delay(milliseconds) {
-  return new Promise((resolve) => {
-    setTimeout(resolve, milliseconds);
+// вывожу больше видео, если в пагинации больше страниц, чем показано
+
+function showMoreCards({
+  dataArray,
+  buttonTemplate,
+  cardsList,
+  buttonSelector,
+  initialEndpoint,
+  baseUrl,
+  cardTmp,
+}) {
+  if (dataArray.pagination.page === dataArray.pagination.pageCount) return;
+  // добавить кнопку из темплейта в конец списка карточек
+  const button = buttonTemplate.content.cloneNode(true);
+  cardsContainer.append(button);
+  // Выберем добавленный элемент по селектору и добавим слушатель клика
+  const buttonInDOM = cardsContainer.querySelector(buttonSelector);
+  buttonInDOM.addEventListener('click', async () => {
+    // по клику запросим данные для следующей страницы
+    let currentPage = dataArray.pagination.page;
+    let urlToFetch = `${initialEndpoint}pagination[page]=${(currentPage += 1)}&`;
+    try {
+      let data = await (await fetch(urlToFetch)).json();
+      buttonInDOM.remove();
+      cardsOnPageState = cardsOnPageState.concat(data.results);
+      appendCards({
+        baseUrl,
+        dataArray: data.results,
+        cardTmp,
+        container: cardsList,
+      });
+      chooseCurrentVideo({
+        baseUrl: BASE_URL,
+        videoData: cardsOnPageState,
+        cardLinksSelector: '.content__card-link',
+        currentLinkClassName: 'content__card-link_current',
+        mainVideo: videoElement,
+      });
+      showMoreCards({
+        dataArray: data,
+        buttonTemplate,
+        cardsList,
+        buttonSelector,
+        initialEndpoint,
+        baseUrl,
+        cardTmp,
+      });
+    } catch (err) {
+      return err;
+    }
   });
 }
